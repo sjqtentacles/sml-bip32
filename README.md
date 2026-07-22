@@ -1,5 +1,7 @@
 # sml-bip32
 
+[![CI](https://github.com/sjqtentacles/sml-bip32/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-bip32/actions/workflows/ci.yml)
+
 [BIP-32](https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki)
 hierarchical deterministic (HD) wallets in pure Standard ML — master key from
 seed, child key derivation (`CKDpriv`, hardened + normal), neutering to extended

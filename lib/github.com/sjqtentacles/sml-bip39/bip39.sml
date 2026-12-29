@@ -71,10 +71,18 @@ struct
       String.concatWith " " (List.map (fn i => Vector.sub (words, i)) idxs)
     end
 
+  (* The words of a phrase: any run of space, tab, LF or CR separates. *)
+  val wordsOf =
+    String.tokens
+      (fn c => c = #" " orelse c = #"\t" orelse c = #"\n" orelse c = #"\r")
+
+  fun normalize mnemonic = String.concatWith " " (wordsOf mnemonic)
+
+  val nfkd = Bip39Nfkd.nfkd
+
   fun mnemonicToEntropy mnemonic =
     let
-      val isSep = fn c => c = #" " orelse c = #"\t" orelse c = #"\n" orelse c = #"\r"
-      val ws = String.tokens isSep mnemonic
+      val ws = wordsOf mnemonic
       val mw = length ws
     in
       if mw <> 12 andalso mw <> 15 andalso mw <> 18 andalso mw <> 21 andalso mw <> 24
@@ -106,7 +114,8 @@ struct
 
   fun mnemonicToSeed {mnemonic, passphrase} =
     Pbkdf2.pbkdf2Sha512
-      {password = mnemonic, salt = "mnemonic" ^ passphrase, iters = 2048, dkLen = 64}
+      {password = normalize (nfkd mnemonic), salt = "mnemonic" ^ nfkd passphrase,
+       iters = 2048, dkLen = 64}
 
   fun isValid mnemonic = Option.isSome (mnemonicToEntropy mnemonic)
 

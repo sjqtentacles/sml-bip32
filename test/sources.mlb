@@ -1,11 +1,20 @@
 (* Test executable basis: the bip32 library (which pulls in the vendored
  * sml-secp256k1 / sml-bigint / sml-ripemd160 / sml-base58 / sml-crypto /
- * sml-codec) plus the harness and runner. *)
+ * sml-codec), the vendored sml-bip39, plus the harness and runner. *)
 $(SML_LIB)/basis/basis.mlb
 ../src/bip32.mlb
+
+(* bip39 by its source files: its own .mlb would pull in sml-codec twice *)
+../lib/github.com/sjqtentacles/sml-bip39/wordlist.sml
+../lib/github.com/sjqtentacles/sml-bip39/nfkddata.sml
+../lib/github.com/sjqtentacles/sml-bip39/nfkd.sml
+../lib/github.com/sjqtentacles/sml-bip39/bip39.sig
+../lib/github.com/sjqtentacles/sml-bip39/bip39.sml
+
 harness.sml
 support.sml
 test_vectors.sml
 test_derivation.sml
+test_mnemonic.sml
 entry.sml
 main.sml

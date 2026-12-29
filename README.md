@@ -37,7 +37,7 @@ tree, then `neuter`.
 
 ## Status
 
-- 99 assertions, green on MLton and Poly/ML.
+- 106 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 - Vendors the full dependency stack (Layout B), so the repo builds standalone.
 - Validated against the **official BIP-32 test vectors 1–4** (seed → master

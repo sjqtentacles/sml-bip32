@@ -11,16 +11,19 @@ sig
   val scalarSize    : int   (* 32 *)
   val publicKeySize : int   (* 33 compressed *)
 
-  (* 32-byte secret key -> 33-byte compressed public key. *)
+  (* 32-byte secret key -> 33-byte compressed public key. Every function that
+     takes a secret key raises Fail if it is not 32 bytes or not in 1..n-1. *)
   val pubkey   : string -> string
   (* 32-byte secret key -> 65-byte uncompressed public key. *)
   val pubkeyU  : string -> string
 
   (* ecdsaSign sk msgHash -> DER-encoded signature.
      sk and msgHash are each 32 bytes; uses RFC 6979 deterministic nonce
-     and low-s normalization. *)
+     and low-s normalization. Raises Fail on a hash of another length. *)
   val ecdsaSign   : string -> string -> string
-  (* ecdsaVerify pk msgHash der -> validity. pk is 33 or 65 bytes. *)
+  (* ecdsaVerify pk msgHash der -> validity. pk is 33 or 65 bytes. false for a
+     key that is not a point on the curve, a hash that is not 32 bytes, or a
+     signature that is not strict DER (BIP-66). High-s signatures are valid. *)
   val ecdsaVerify : string -> string -> string -> bool
 
   (* schnorrSign sk msg -> 64-byte BIP-340 signature.
@@ -30,7 +33,8 @@ sig
      xonlyPk is the 32-byte x-only public key. *)
   val schnorrVerify : string -> string -> string -> bool
 
-  (* compress: 65-byte uncompressed -> 33-byte compressed. *)
+  (* compress: 65-byte uncompressed -> 33-byte compressed. Both raise Fail if
+     the input is not a point on the curve with coordinates below p. *)
   val compress   : string -> string
   (* decompress: 33-byte compressed -> 65-byte uncompressed. *)
   val decompress : string -> string

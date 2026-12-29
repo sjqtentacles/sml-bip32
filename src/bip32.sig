@@ -48,19 +48,26 @@ sig
      in practice this has probability < 1 in 2^127, so we surface it. *)
   exception InvalidKey
 
+  (* Raised by [ckdPriv] and [derivePath] when the parent is already at depth
+     255, the deepest level the one-byte depth field can serialize. *)
+  exception DepthExceeded
+
   (* master key from a seed (BIP-32 advises 16..64 raw bytes). *)
   val masterFromSeed    : string -> xprv
   (* master key from a hex-encoded seed. Raises [InvalidHex] on non-hex input. *)
   val masterFromSeedHex : string -> xprv
 
-  (* CKDpriv: child extended private key at index i (i >= 0x80000000 hardened). *)
+  (* CKDpriv: child extended private key at index i (i >= 0x80000000 hardened).
+     Raises [DepthExceeded] if the parent is at depth 255. *)
   val ckdPriv    : xprv * Word32.word -> xprv
 
   (* N(.): the neutered (public) extended key. *)
   val neuter     : xprv -> xpub
 
   (* Walk a path like "m/44'/0'/0'/0/0" ("m"/"M" prefix optional; a trailing
-     "'", "h" or "H" marks a hardened index). Raises [InvalidPath]. *)
+     "'", "h" or "H" marks a hardened index). "" and "m" both mean the key
+     itself. Raises [InvalidPath] on any malformed or empty component ("m//0",
+     "/0", "m/0/"), before deriving anything. *)
   val derivePath : xprv * string -> xprv
 
   (* Base58Check serialization (mainnet version bytes). *)
@@ -69,8 +76,10 @@ sig
 
   (* Inverse of the serializers above: parse a Base58Check-encoded extended key
      back into its record. Returns NONE on a bad checksum / character, wrong
-     length, an unexpected version prefix, or (for xprv) a missing 0x00 key
-     prefix. Round-trips with the encoders:
+     length, an unexpected version prefix, a depth-0 key with a non-zero parent
+     fingerprint or child number, a private key that is not 0x00 followed by a
+     scalar in 1..n-1, or a public key that is not a compressed point on the
+     curve (BIP-32 test vector 5). Round-trips with the encoders:
        xprvFromBase58 (xprvToBase58 x) = SOME x
        xpubFromBase58 (xpubToBase58 x) = SOME x *)
   val xprvFromBase58 : string -> xprv option

@@ -14,6 +14,7 @@ struct
   exception InvalidPath of string
   exception InvalidHex
   exception InvalidKey
+  exception DepthExceeded
 
   (* ---------------------------------------------------------------- *)
   (* Byte / word helpers                                              *)
@@ -63,6 +64,13 @@ struct
       String.implode (loop (32, x, []))
     end
 
+  (* The field prime p = 2^256 - 2^32 - 977; x-coordinates are below it. *)
+  val fieldP =
+    case BigInt.fromString
+           "115792089237316195423570985008687907853269984665640564039457584007908834671663"
+     of SOME v => v
+      | NONE   => raise Fail "bad field prime"
+
   fun geN x = BigInt.compare (x, curveN) <> LESS
   fun isZero x = BigInt.compare (x, zero) = EQUAL
 
@@ -109,6 +117,8 @@ struct
 
   fun ckdPriv (parent : xprv, i : Word32.word) : xprv =
     let
+      (* depth is serialized as a single byte *)
+      val () = if #depth parent >= 255 then raise DepthExceeded else ()
       val hardened = Word32.>= (i, hardenedBit)
       val data =
         if hardened then byte 0 ^ #key parent ^ ser32 i        (* 0x00 || ser256(k_par) || ser32(i) *)
@@ -134,10 +144,13 @@ struct
 
   fun derivePath (root : xprv, path : string) : xprv =
     let
-      val toks = String.tokens (fn c => c = #"/") path
+      (* `fields`, not `tokens`: an empty component must be rejected by
+         parseIndex, not skipped. *)
+      val toks = String.fields (fn c => c = #"/") path
       val toks =
         case toks of
-          (h :: t) => if h = "m" orelse h = "M" then t else toks
+          [""]     => []
+        | (h :: t) => if h = "m" orelse h = "M" then t else toks
         | []       => []
 
       fun parseIndex tok =
@@ -163,7 +176,7 @@ struct
           if hard then Word32.orb (w, hardenedBit) else w
         end
     in
-      List.foldl (fn (tok, acc) => ckdPriv (acc, parseIndex tok)) root toks
+      List.foldl (fn (i, acc) => ckdPriv (acc, i)) root (List.map parseIndex toks)
     end
 
   (* ---------------------------------------------------------------- *)
@@ -192,16 +205,31 @@ struct
     end
 
   (* Common 78-byte field layout: ver(4) depth(1) parentFp(4) childNumber(4)
-     chainCode(32) keyData(33). Returns the shared fields plus the keyData. *)
+     chainCode(32) keyData(33). Returns the shared fields plus the keyData.
+     A depth-0 key is a master key: its parent fingerprint and child number
+     (bytes 5-12) must be zero. *)
   fun parseSerialized (expectedVer : string) (raw : string) =
     if String.size raw <> 78 then NONE
     else if String.substring (raw, 0, 4) <> expectedVer then NONE
+    else if String.sub (raw, 4) = #"\000"
+            andalso CharVector.exists (fn c => c <> #"\000")
+                      (String.substring (raw, 5, 8)) then NONE
     else
       SOME { depth       = Char.ord (String.sub (raw, 4)),
              parentFp    = String.substring (raw, 5, 4),
              childNumber = deser32 (String.substring (raw, 9, 4)),
              chainCode   = String.substring (raw, 13, 32),
              keyData     = String.substring (raw, 45, 33) }
+
+  (* 1 <= k < n *)
+  fun validSecret (k : string) =
+    let val v = parse256 k in not (isZero v) andalso not (geN v) end
+
+  (* A 02/03-prefixed x < p that lies on the curve. `decompress` checks the
+     prefix and the curve equation but reduces x mod p, hence the extra test. *)
+  fun validPoint (pk : string) =
+    BigInt.compare (parse256 (String.substring (pk, 1, 32)), fieldP) = LESS
+    andalso ((ignore (Secp256k1.decompress pk); true) handle Fail _ => false)
 
   fun xprvFromBase58 (s : string) : xprv option =
     case Base58.decodeCheck s of
@@ -211,6 +239,8 @@ struct
            NONE => NONE
          | SOME f =>
              if Char.ord (String.sub (#keyData f, 0)) <> 0 then NONE
+             else if not (validSecret (String.substring (#keyData f, 1, 32)))
+             then NONE
              else SOME { depth = #depth f, parentFp = #parentFp f,
                          childNumber = #childNumber f, chainCode = #chainCode f,
                          key = String.substring (#keyData f, 1, 32) })
@@ -222,9 +252,10 @@ struct
         (case parseSerialized verPub raw of
            NONE => NONE
          | SOME f =>
-             SOME { depth = #depth f, parentFp = #parentFp f,
-                    childNumber = #childNumber f, chainCode = #chainCode f,
-                    pubKey = #keyData f })
+             if not (validPoint (#keyData f)) then NONE
+             else SOME { depth = #depth f, parentFp = #parentFp f,
+                         childNumber = #childNumber f, chainCode = #chainCode f,
+                         pubKey = #keyData f })
 
   fun toAddressP2PKH (x : xpub) =
     Base58.encodeCheck (byte 0 ^ hash160 (#pubKey x))

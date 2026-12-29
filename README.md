@@ -37,7 +37,7 @@ tree, then `neuter`.
 
 ## Status
 
-- 60 assertions, green on MLton and Poly/ML.
+- 99 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 - Vendors the full dependency stack (Layout B), so the repo builds standalone.
 - Validated against the **official BIP-32 test vectors 1–4** (seed → master
@@ -133,11 +133,11 @@ of the canonical `abandon … about` mnemonic.
 | `masterFromSeedHex : string -> xprv` | as above, from a hex-encoded seed; raises `InvalidHex` |
 | `ckdPriv : xprv * Word32.word -> xprv` | `CKDpriv`: child private key at index `i` (`i >= 0x80000000` is hardened) |
 | `neuter : xprv -> xpub` | `N(.)`: the neutered (public) extended key |
-| `derivePath : xprv * string -> xprv` | walk a path like `"m/44'/0'/0'/0/0"`; raises `InvalidPath` |
+| `derivePath : xprv * string -> xprv` | walk a path like `"m/44'/0'/0'/0/0"`; raises `InvalidPath`, including on empty components such as `"m//0"` |
 | `xprvToBase58 : xprv -> string` | 78-byte serialization, Base58Check (mainnet `0x0488ADE4`) |
 | `xpubToBase58 : xpub -> string` | 78-byte serialization, Base58Check (mainnet `0x0488B21E`) |
-| `xprvFromBase58 : string -> xprv option` | inverse of `xprvToBase58`; `NONE` on bad checksum/version/length |
-| `xpubFromBase58 : string -> xpub option` | inverse of `xpubToBase58`; `NONE` on bad checksum/version/length |
+| `xprvFromBase58 : string -> xprv option` | inverse of `xprvToBase58`; `NONE` on bad checksum/version/length or an invalid key |
+| `xpubFromBase58 : string -> xpub option` | inverse of `xpubToBase58`; `NONE` on bad checksum/version/length or an invalid key |
 | `toAddressP2PKH : xpub -> string` | mainnet P2PKH address: `Base58Check(0x00 ‖ RIPEMD160(SHA256(pubkey)))` |
 
 ### Conventions

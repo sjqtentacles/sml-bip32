@@ -86,6 +86,51 @@ struct
                  (true, not (Option.isSome (B.xprvFromBase58 "not-valid-base58-0OIl")))
       val () = Harness.checkBool "xprvFromBase58 of truncated = NONE"
                  (true, not (Option.isSome (B.xprvFromBase58 (String.substring (xprv0, 0, 20)))))
+
+      val () = Harness.section "Base58 decode rejects invalid keys (vector 5)"
+      val () =
+        List.app
+          (fn (name, s) =>
+             Harness.check name
+               (not (Option.isSome (B.xprvFromBase58 s))
+                andalso not (Option.isSome (B.xpubFromBase58 s))))
+          tv5
+      (* Boundaries: x = p + 1 is not a canonical encoding of x = 1 (which is on
+         the curve), and n - 1 is the largest private key. *)
+      val () = Harness.check "public key x = p + 1 rejected"
+        (not (Option.isSome (B.xpubFromBase58
+          "xpub661MyMwAqRbcEYSGagKuFUqExQV8d2eizDP5SamP9TcLeqAk9JsrNexcG8NM1e7pUTmPTYnmQTEssMJ6YvEAe8w7KvH1XbnDM59G6jEjkSd")))
+      val () = Harness.check "public key x = 1 accepted"
+        (Option.isSome (B.xpubFromBase58
+          "xpub661MyMwAqRbcEYSGagKuFUqExQV8d2eizDP5SamP9TcLeqAk9JsrNexcG6RbqQfnd36AKjD4Vscsv2hKdocSzS6EYHCuHT6L6Ef74ur2oh4"))
+      val () = Harness.check "private key n - 1 accepted"
+        (Option.isSome (B.xprvFromBase58
+          "xprv9s21ZrQH143K24MoUenttLtWQNeeDZvsczTUeCMmb85Mn2qbbmZbpre8QsLaa15AMsxwHTWRvYFRMGYgJA9H3rQQmvZRw7t4URk73fE32Rm"))
+
+      val () = Harness.section "depth limit"
+      (* depth byte 0xFF: still a valid key, but it can have no children *)
+      val deep = valOf (B.xprvFromBase58
+        "xprvJ8qzNMLsVYcTn85bWagzWezfS4FC9ZCswpfXc24NwAuyNoAxqSEcxePGtjkU9ziMLwrdxoVML4EYPS5P2BXVTqAXBSaHNufrMgHCaXzJ8cw")
+      fun tooDeep f = (ignore (f ()); false) handle B.DepthExceeded => true
+      val () = Harness.check "ckdPriv below depth 255 raises DepthExceeded"
+                 (tooDeep (fn () => B.ckdPriv (deep, hardened)))
+      val () = Harness.check "derivePath below depth 255 raises DepthExceeded"
+                 (tooDeep (fn () => B.derivePath (deep, "m/0'")))
+
+      val () = Harness.section "derivePath rejects empty components"
+      fun invalid p =
+        (ignore (B.derivePath (mHex, p)); false)
+        handle B.InvalidPath q => q = p
+      val () =
+        List.app (fn p => Harness.check ("\"" ^ p ^ "\" is invalid") (invalid p))
+          ["m//0", "/0", "m/0/", "m/", "/", "//", "m/0'/abc"]
+      val () = Harness.checkString "empty path is the key itself"
+                 (B.xprvToBase58 mHex, B.xprvToBase58 (B.derivePath (mHex, "")))
+      val () = Harness.checkString "leading m is optional" (a, B.xprvToBase58 (B.derivePath (mHex, "0'")))
+      (* The whole path is checked before the first (here impossible) step. *)
+      val () = Harness.check "malformed tail reported before deriving"
+                 ((ignore (B.derivePath (deep, "m/0/abc")); false)
+                  handle B.InvalidPath _ => true | B.DepthExceeded => false)
     in
       ()
     end

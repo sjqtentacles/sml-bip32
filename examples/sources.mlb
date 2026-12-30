@@ -7,6 +7,8 @@ $(SML_LIB)/basis/basis.mlb
 ../src/bip32.mlb
 
 ../lib/github.com/sjqtentacles/sml-bip39/wordlist.sml
+../lib/github.com/sjqtentacles/sml-bip39/nfkddata.sml
+../lib/github.com/sjqtentacles/sml-bip39/nfkd.sml
 ../lib/github.com/sjqtentacles/sml-bip39/bip39.sig
 ../lib/github.com/sjqtentacles/sml-bip39/bip39.sml
 

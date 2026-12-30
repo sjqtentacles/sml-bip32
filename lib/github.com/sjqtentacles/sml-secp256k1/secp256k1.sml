@@ -163,7 +163,10 @@ struct
 
   fun checkSk (sk : string) : IntInf.int =
     let val d = bytesToInt sk
-    in if d <= 0 orelse d >= n then raise Fail "invalid secret key" else d end
+    in
+      if String.size sk <> 32 orelse d <= 0 orelse d >= n
+      then raise Fail "invalid secret key" else d
+    end
 
   fun pubkeyPoint (sk : string) : point =
     scalarMul (checkSk sk, gP)
@@ -183,50 +186,44 @@ struct
         in if yIsOdd = wantOdd then y else emod (p - y, p) end
     end
 
+  (* parse a public key (33 bytes compressed or 65 uncompressed) to a point. The
+     only way in for a point from outside: the group law is wrong, and signatures
+     can be forged, for coordinates that are not on the curve. *)
+  fun parsePubkey (pk : string) : point =
+    let
+      fun coord i =
+        let val v = bytesToInt (String.substring (pk, i, 32))
+        in if v >= p then raise Fail "coordinate out of range" else v end
+    in
+      case String.size pk of
+          33 =>
+            let
+              val wantOdd =
+                case Char.ord (String.sub (pk, 0)) of
+                    2 => false
+                  | 3 => true
+                  | _ => raise Fail "bad compressed prefix"
+              val x = coord 1
+            in SOME (x, liftX x wantOdd) end
+        | 65 =>
+            if Char.ord (String.sub (pk, 0)) <> 4 then raise Fail "bad uncompressed prefix"
+            else
+              let val x = coord 1 and y = coord 33
+              in
+                if mulm (y, y, p) = addm (mulm (mulm (x, x, p), x, p), 7, p)
+                then SOME (x, y)
+                else raise Fail "point not on curve"
+              end
+        | _ => raise Fail "bad pubkey length"
+    end
+
   fun decompress (pkC : string) : string =
     if String.size pkC <> 33 then raise Fail "bad compressed length"
-    else
-      let
-        val prefix = Char.ord (String.sub (pkC, 0))
-        val x = bytesToInt (String.substring (pkC, 1, 32))
-        val wantOdd =
-          if prefix = 2 then false
-          else if prefix = 3 then true
-          else raise Fail "bad compressed prefix"
-        val y = liftX x wantOdd
-      in
-        str (chr 4) ^ intToBytes 32 x ^ intToBytes 32 y
-      end
+    else pointToUncompressed (parsePubkey pkC)
 
   fun compress (pkU : string) : string =
     if String.size pkU <> 65 then raise Fail "bad uncompressed length"
-    else if Char.ord (String.sub (pkU, 0)) <> 4 then raise Fail "bad uncompressed prefix"
-    else
-      let
-        val x = bytesToInt (String.substring (pkU, 1, 32))
-        val y = bytesToInt (String.substring (pkU, 33, 32))
-        val prefix = if emod (y, 2) = 0 then 2 else 3
-      in
-        str (chr prefix) ^ intToBytes 32 x
-      end
-
-  (* parse a public key (33 compressed or 65 uncompressed) to a point *)
-  fun parsePubkey (pk : string) : point =
-    case String.size pk of
-        33 =>
-          let
-            val u = decompress pk
-            val x = bytesToInt (String.substring (u, 1, 32))
-            val y = bytesToInt (String.substring (u, 33, 32))
-          in SOME (x, y) end
-      | 65 =>
-          if Char.ord (String.sub (pk, 0)) <> 4 then raise Fail "bad pubkey prefix"
-          else
-            let
-              val x = bytesToInt (String.substring (pk, 1, 32))
-              val y = bytesToInt (String.substring (pk, 33, 32))
-            in SOME (x, y) end
-      | _ => raise Fail "bad pubkey length"
+    else pointToCompressed (parsePubkey pkU)
 
   (* ---------------------------------------------------------------- *)
   (* RFC 6979 deterministic nonce (HMAC-SHA256)                       *)
@@ -235,11 +232,12 @@ struct
   val zero32 = implode (List.tabulate (32, fn _ => chr 0))
 
   (* bits2int per RFC 6979: take leftmost qlen bits. Here hash and q are both
-     256 bits, so this is just the integer value of the 32-byte input. *)
+     256 bits, so this is just the integer value of the 32-byte input.
+     bits2octets then reduces it mod n, which changes a hash >= n. *)
   fun rfc6979 (sk : IntInf.int) (msgHash : string) : IntInf.int =
     let
       val x = intToBytes 32 sk
-      val h1 = msgHash    (* already 32 bytes *)
+      val h1 = intToBytes 32 (emod (bytesToInt msgHash, n))   (* bits2octets *)
       (* step b/c: V = 0x01*32, K = 0x00*32 *)
       val V0 = implode (List.tabulate (32, fn _ => chr 1))
       val K0 = zero32
@@ -292,38 +290,36 @@ struct
       str (chr 0x30) ^ str (chr (String.size body)) ^ body
     end
 
-  (* DER decode -> (r, s); minimal validation. *)
+  (* Strict DER decode -> (r, s), as BIP-66 asks: every length is one byte and
+     exact, nothing follows s, and each INTEGER is non-negative and has no
+     needless leading zero. So a signature has a single accepted encoding. *)
   fun derDecode (der : string) : (IntInf.int * IntInf.int) option =
     let
+      val size = String.size der
       fun byte i = Char.ord (String.sub (der, i))
+      (* the INTEGER at i, and the index after it *)
+      fun integer i =
+        if i + 2 >= size orelse byte i <> 0x02 then NONE
+        else
+          let val len = byte (i + 1) and start = i + 2
+          in
+            if len < 1 orelse len > size - start then NONE
+            else if byte start >= 0x80 then NONE                    (* negative *)
+            else if len > 1 andalso byte start = 0 andalso byte (start + 1) < 0x80
+            then NONE                                               (* padded *)
+            else SOME (bytesToInt (String.substring (der, start, len)), start + len)
+          end
     in
-      if String.size der < 8 then NONE
-      else if byte 0 <> 0x30 then NONE
+      if size < 2 orelse size > 72 orelse byte 0 <> 0x30 orelse byte 1 <> size - 2
+      then NONE
       else
-        let
-          val totalLen = byte 1
-        in
-          if totalLen + 2 <> String.size der then NONE
-          else if byte 2 <> 0x02 then NONE
-          else
-            let
-              val rLen = byte 3
-              val rStart = 4
-              val r = bytesToInt (String.substring (der, rStart, rLen))
-              val sTagPos = rStart + rLen
-            in
-              if byte sTagPos <> 0x02 then NONE
-              else
-                let
-                  val sLen = byte (sTagPos + 1)
-                  val sStart = sTagPos + 2
-                  val s = bytesToInt (String.substring (der, sStart, sLen))
-                in
-                  SOME (r, s)
-                end
-            end
-        end
-    end handle _ => NONE
+        case integer 2 of
+            NONE => NONE
+          | SOME (r, i) =>
+              (case integer i of
+                   SOME (s, stop) => if stop = size then SOME (r, s) else NONE
+                 | NONE => NONE)
+    end
 
   (* ---------------------------------------------------------------- *)
   (* ECDSA                                                            *)
@@ -332,10 +328,14 @@ struct
   fun xOf (SOME (x, _)) = x
     | xOf NONE = raise Fail "point at infinity"
 
+  fun hashToInt (msgHash : string) : IntInf.int =
+    if String.size msgHash <> 32 then raise Fail "bad message hash length"
+    else bytesToInt msgHash
+
   fun ecdsaSign (sk : string) (msgHash : string) : string =
     let
       val d = checkSk sk
-      val z = bytesToInt msgHash
+      val z = hashToInt msgHash
       fun trySign () =
         let
           val k = rfc6979 d msgHash
@@ -366,7 +366,7 @@ struct
            else
              let
                val Q = parsePubkey pk
-               val z = bytesToInt msgHash
+               val z = hashToInt msgHash
                val w = invm (s, n)
                val u1 = mulm (z, w, n)
                val u2 = mulm (r, w, n)
@@ -396,8 +396,7 @@ struct
   (* x-only pubkey: 32-byte x of the point with even y *)
   fun schnorrSign (sk : string) (msg : string) : string =
     let
-      val d0 = bytesToInt sk
-      val () = if d0 < 1 orelse d0 >= n then raise Fail "invalid secret key" else ()
+      val d0 = checkSk sk
       val P = scalarMul (d0, gP)
       val (px, py) = case P of SOME pr => pr | NONE => raise Fail "inf"
       (* if P.y is odd, negate d *)

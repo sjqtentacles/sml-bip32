@@ -4,6 +4,7 @@ fun runAllSuites () =
   ( Harness.reset ()
   ; VectorTests.run ()
   ; DerivationTests.run ()
+  ; MnemonicTests.run ()
   ; Harness.run () )
 
 fun main () =

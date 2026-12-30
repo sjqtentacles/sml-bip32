@@ -8,5 +8,7 @@
 $(SML_LIB)/basis/basis.mlb
 ../lib/github.com/sjqtentacles/sml-crypto/sml-crypto.mlb
 wordlist.sml
+nfkddata.sml
+nfkd.sml
 bip39.sig
 bip39.sml
